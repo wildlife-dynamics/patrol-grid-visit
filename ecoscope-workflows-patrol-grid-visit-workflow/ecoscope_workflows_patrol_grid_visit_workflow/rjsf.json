@@ -160,9 +160,9 @@
                 }
               ],
               "default": null,
-              "description": "Use a different segment filter for specific values, e.g. a subject subtype or patrol type. Values without an override use the filter above. Leave empty unless the workflow supports per-type filtering.",
+              "description": "Optional. Add a patrol type to give its tracks their own segment filter; patrol types not listed use the filter above.",
               "ecoscope:advanced": true,
-              "title": "Filter Overrides",
+              "title": "Per Patrol Type Filters",
               "ecoscope:transform": [
                 {
                   "transformer": "TrajectoryFilterOverrideSuggester",
@@ -287,7 +287,17 @@
       "properties": {
         "index_name": {
           "title": "Category",
-          "type": "string"
+          "type": "string",
+          "oneOf": [
+            {
+              "const": "patrol_display",
+              "title": "Patrol Type"
+            },
+            {
+              "const": "patrol_subject",
+              "title": "Patrol Subject"
+            }
+          ]
         }
       },
       "required": [

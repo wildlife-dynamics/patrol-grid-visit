@@ -54,10 +54,21 @@ rjsf-overrides:
       transformer_kws:
         kind: patrol_type
         depends_on: properties.patrols.properties.patrol_types
+    # The per-patrol-type list, in the user's words (the core task's title and text are generic).
+    Trajectory Segment Filter.properties.to_trajectory.properties.trajectory_segment_filter_overrides.title: Per Patrol Type Filters
+    Trajectory Segment Filter.properties.to_trajectory.properties.trajectory_segment_filter_overrides.description: >-
+      Optional. Add a patrol type to give its tracks their own segment filter; patrol types not
+      listed use the filter above.
   $defs:
     TrajectorySegmentFilterOverride.properties.filter.ecoscope:transform:
     - transformer: TrajectoryFilterPresetResolver
       transformer_kws: {}
+    # Category groupers: the columns Rename Patrol Columns gives the tracks.
+    ValueGrouper.properties.index_name.oneOf:
+    - const: patrol_display
+      title: Patrol Type
+    - const: patrol_subject
+      title: Patrol Subject
 task-instance-defaults:
   skipif:
     conditions:

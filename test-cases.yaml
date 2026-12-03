@@ -53,7 +53,7 @@ per-patrol-type:
         utc: +03:00
     groupers:
       groupers:
-      - index_name: patrol_type
+      - index_name: patrol_display
     patrols:
       patrol_types: []
     to_trajectory:

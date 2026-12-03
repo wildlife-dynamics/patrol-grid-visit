@@ -1,23 +1,35 @@
 # Patrol Grid Visit Workflow
 
-Maps how often each part of a landscape is visited by ranger patrols. The workflow pulls completed patrol tracks from EarthRanger, lays a square grid over the patrolled area, and counts how many distinct patrols passed through each grid cell. The result is a colour-classified coverage map and an interactive dashboard.
+![Patrol visits map: grid cells around a ranger post coloured by visit count (synthetic test data)](resources/thumbnail.png)
+
+*The map from the `base` test case: 40 made-up patrols over June 2025 (synthetic data, no real site).*
+
+Maps how often each part of a landscape is visited by ranger patrols. The workflow pulls completed patrol tracks from EarthRanger, lays a square grid over the patrolled area, and counts how many separate times patrols came into each grid cell. The result is a colour-classified map, one per group, in an interactive dashboard, and each cell's numbers as CSV.
 
 | Field | Value |
 |-------|-------|
-| **Version** | 1.0.0 |
+| **Version** | 2.0.0 |
 | **Author** | Tevin Temu, Wildlife Dynamics ([tevin@wildlifedynamics.com](mailto:tevin@wildlifedynamics.com)) |
 | **Data source** | EarthRanger (completed patrols) |
 
 ## How it works
 
-Track points from completed (done) EarthRanger patrols that overlap the analysis period are converted to trajectory segments. Segments outside configurable length, duration, and speed limits are dropped; by default only extreme outliers are removed (longer than 100 km or 48 hours, or faster than 500 km/h). A square grid (1000 m cells by default, built in Web Mercator) is laid over the trajectories and the segments are clipped to each cell. For each cell, the workflow counts the distinct patrols that entered it and totals the time spent and distance patrolled. Time is allocated in proportion to the length of each segment inside the cell. Visit counts are classified into five equal-interval bins.
+Track points from completed (done) EarthRanger patrols that overlap the analysis period are joined into track segments. Segments outside the segment filter's length, duration and speed limits are dropped; by default only extreme outliers are removed (longer than 100 km or 48 hours, or faster than 500 km/h). The tracks are then clipped to the patrols' legs: the line across a pause between two legs, and any track outside the analysis period, is left out. A square grid, sized automatically to the patrolled area, is laid over each group's tracks, and the track inside the analysis period is summarised per cell:
+
+- **Visits**: separate times patrols came into the cell. A patrol that is out of a cell for at least 30 minutes and comes back counts again, so an out-and-back patrol along a road counts twice.
+- **Patrols**: distinct patrols that entered the cell.
+- **Hours and km patrolled**: each segment's time and distance, shared between the cells it crosses by its length in each.
+- **Last patrolled** and **days since patrol** (to the end of the analysis period).
+
+Cells no patrol entered are dropped, and visit counts are classified into five natural-breaks classes (seeded, so the same data always gives the same classes).
 
 ## What it produces
 
 | Output | Description |
 |--------|-------------|
-| **Patrol Grid Visits map** | Grid cells colored by the number of distinct patrols that entered them, classified into 5 equal-interval bins (red–yellow–green) |
-| **Dashboard** | Interactive dashboard containing the map, the workflow details, and the analysis time range |
+| **Patrol Grid Visits map** | Patrolled grid cells coloured by visit count in 5 natural-breaks classes (red = fewest visits, green = most); hover a cell for its count |
+| **Grid cells (CSV)** | One row per patrolled cell: `patrol_count`, `visit_count`, `hours_patrolled`, `km_patrolled`, `last_patrolled`, `days_since_patrol`, `geometry` |
+| **Dashboard** | The map (one view per group), the workflow details and the analysis time range |
 
 ## Requirements
 
@@ -40,110 +52,113 @@ Once added, select **Patrol Grid Visit** from the available templates list to lo
 
 ## 2. Configure the Workflow
 
-You'll be prompted to fill in the following parameters before running.
+The form's sections, in order.
 
 ### Workflow Details
 
-| Field | Description |
-|-------|-------------|
-| Workflow Name | A short name to identify this run |
-| Workflow Description | Optional description |
+| Field | Description | Default |
+|-------|-------------|---------|
+| **Workflow Name** *(required)* | A short name to identify this run | — |
+| **Workflow Description** | Optional description | empty |
+
+### Data Source
+
+| Field | Description | Default |
+|-------|-------------|---------|
+| **Data Source** *(required)* | The EarthRanger connection to pull patrols from | — |
 
 ### Time Range
 
 | Field | Description | Default |
 |-------|-------------|---------|
-| Since | Start date/time of the analysis period | — |
-| Until | End date/time of the analysis period | — |
-| Timezone | Timezone used to interpret Since/Until | — |
-| Time Format | Format used to display dates in the dashboard | `%d %b %Y %H:%M:%S` |
+| **Since** *(required)* | Start of the analysis period | — |
+| **Until** *(required)* | End of the analysis period | — |
+| **Timezone** | Timezone for Since/Until and the times in the outputs | — |
 
-Any patrol that **overlaps** the range is included, even if it started before **Since** or ended after **Until**.
+Any patrol that **overlaps** the range is fetched, but only its track inside the range is counted.
 
-### Data Source Connection
-
-| Field | Description |
-|-------|-------------|
-| Data Source | Select (or create) the EarthRanger connection to pull patrols from |
-
-### Patrol Observations
+### Group Data
 
 | Field | Description | Default |
 |-------|-------------|---------|
-| Patrol Types | The patrol type value(s) to analyse, as configured in EarthRanger. **Leave empty to include all patrol types** | empty |
+| **Groupers** | Optional. Add a Category (e.g. `patrol_type`), Time (e.g. Month) or Spatial (Spatial Regions) grouper to get one map per group. Leave empty for a single map | empty |
 
-Only patrols with status **done** are fetched. If no matching patrol observations are found, the run stops with an error.
+### Get Patrols
 
-### Base Map Layers
+| Field | Description | Default |
+|-------|-------------|---------|
+| **Patrol Types** | The patrol type(s) to analyse, picked from the data source. **Leave empty to include all patrol types** | empty |
 
-The background tile layers shared by the map. The first layer in the list is drawn at the bottom. URL, opacity, and max zoom are editable.
+Only patrols with status **done** are fetched.
 
-| Layer | Default URL | Opacity | Max Zoom |
-|-------|-------------|---------|----------|
-| 1 (bottom) | ArcGIS World Topo Map | `1.0` | `20` |
-| 2 (top) | ArcGIS World Imagery | `0.5` | `20` |
+### Trajectory Segment Filter
 
-### Relocations To Trajectory — Segment Filter *(advanced)*
+All under **Advanced Configurations**. Removes GPS noise and unrealistic movements when patrol track points are joined into segments. In Ecoscope cloud you can pick a preset (for example Person or Vehicle) or Custom limits, and choose **Per patrol type** to give each patrol type its own filter; the top filter then applies to every patrol type not listed. In Ecoscope Desktop the six limits are shown without presets.
 
-Removes GPS noise and unrealistic movements when patrol track points are joined into segments.
+| Field | Description | Default |
+| ------- | ------------- | --------- |
+| **Minimum Segment Length (Meters)** | Drop segments shorter than this distance | `0.001` |
+| **Maximum Segment Length (Meters)** | Drop segments longer than this distance (100 km) | `100000` |
+| **Minimum Segment Duration (Seconds)** | Drop segments shorter than this duration | `1` |
+| **Maximum Segment Duration (Seconds)** | Drop segments longer than this duration (48 hours) | `172800` |
+| **Minimum Segment Speed (Kilometers per Hour)** | Drop segments below this average speed | `0.01` |
+| **Maximum Segment Speed (Kilometers per Hour)** | Drop segments above this average speed | `500` |
+| **Filter Overrides** | Per patrol type: a filter for each listed patrol type | empty |
 
-| Field | Default | Description |
-|-------|---------|-------------|
-| Min Length Meters | `0.001` | Discard segments shorter than this distance |
-| Max Length Meters | `100000` | Discard segments longer than this distance (100 km) |
-| Min Time Secs | `1` | Discard segments shorter than this duration |
-| Max Time Secs | `172800` | Discard segments longer than this duration (48 hours) |
-| Min Speed Kmhr | `0.01` | Discard segments below this average speed |
-| Max Speed Kmhr | `500` | Discard segments above this average speed |
-
-> **Note:** The defaults are permissive so that foot, vehicle, motorbike, and aerial patrols are all kept. The trade-off is that long straight lines across GPS gaps are kept too, and every cell they cross is counted as visited. For foot patrols, tighter limits (e.g. max `5000` m, `21600` s, `9` km/h) give a more faithful map.
-
-### Patrol Coverage Grid
-
-| Field | Default | Description |
-|-------|---------|-------------|
-| Grid Cell Size | `1000` | Edge length of each square grid cell, in meters. Smaller cells give a finer map but each cell gets fewer visits |
+> **Note:** The defaults are permissive so that foot, vehicle, motorbike and aerial patrols are all kept. The trade-off is that long straight lines across GPS gaps are kept too, and every cell they cross is counted as visited. For foot patrols, tighter limits (e.g. max `5000` m, `21600` s, `9` km/h) give a more faithful map.
 
 ---
 
 ## 3. Run the Workflow
 
-Once all parameters are configured, submit the workflow. The runner will:
+Once all parameters are configured, submit the workflow. It runs these steps, in order:
 
-1. Fetch the tracks of completed patrols from EarthRanger for the selected patrol types and time range.
-2. Join the track points into trajectory segments, dropping segments outside the segment filter limits.
-3. Build a square grid over the patrolled area and count the distinct patrols that entered each cell.
-4. Classify the counts into 5 equal-interval bins and color them red–yellow–green.
-5. Draw the interactive map and dashboard, and save outputs to the directory specified by `ECOSCOPE_WORKFLOWS_RESULTS`.
+| Step | What it does |
+|---|---|
+| **Workflow Details**, **Data Source**, **Time Range**, **Group Data** | The form's settings |
+| **Map Base Layers** | ArcGIS World Topo Map, with World Street Map over it at half opacity |
+| **Get Patrols** | Fetch the completed patrols of the chosen types that overlap the time range |
+| **Get Patrol Tracks**, **Get Patrol Legs** | Fetch those patrols' track points and their legs (each leg's active time, cut to the time range) |
+| **Get Local Timezone**, **Convert Times to Local Time** | Show fix and patrol start/end times in the chosen timezone |
+| **Clean Patrol Track Points** | Drop points at known bad coordinates (0,0 / 1,1 / 180,90) and keep the patrol columns |
+| **Join Points into Track Segments** | Join each patrol's points into segments and drop those outside the segment filter |
+| **Clip Tracks to Patrol Legs** | Keep only the track made during each leg: pauses between legs and track outside the time range are dropped |
+| **Index Tracks by Patrol Start** | Add the time index the Time groupers use |
+| **Rename Patrol Columns** | Plain column names (`patrol_type`, `patrol_id`, …) for grouping and the outputs |
+| **Split Tracks by Group** | One set of tracks per group |
+| **Build Grid over Patrolled Area** | A square grid over each group's tracks, cell size picked from the area |
+| **Summarise Patrols per Cell** | Visits, patrols, hours, km and last patrol per cell |
+| **Drop Unpatrolled Cells** | Keep the cells at least one patrol entered |
+| **Bin Cells by Visit Count**, **Colour Cells by Visit Count** | Five natural-breaks classes, red to green |
+| **Grid Cell Map Layer**, **Zoom Map to the Grid** | The map layer and its initial view |
+| **Save Grid Cells as CSV** | The cells' numbers, one CSV per group |
+| **Draw Patrol Visits Map**, **Save Patrol Visits Map** | The interactive map, saved as HTML |
+| **Patrol Visits Map Widget**, **Combine Map Views**, **Gather Dashboard** | The dashboard |
 
-### Output Files
-
-| File | Description |
-|------|-------------|
-| `patrol_grid_visits.html` | Interactive patrol grid visits map |
+Outputs are saved to the directory given by `ECOSCOPE_WORKFLOWS_RESULTS`: one map (`.html`) and one grid-cell table (`.csv`) per group.
 
 ---
 
 ## More Help
 
 - **Full documentation site:** [wildlife-dynamics.github.io/patrol-grid-visit](https://wildlife-dynamics.github.io/patrol-grid-visit/) — user guide, technical guide, and troubleshooting
-- **Technical guide (PDF):** [`technical_guide/patrol_grid_visit_technical_guide.pdf`](technical_guide/patrol_grid_visit_technical_guide.pdf)
 - **Issues:** [github.com/wildlife-dynamics/patrol-grid-visit/issues](https://github.com/wildlife-dynamics/patrol-grid-visit/issues)
 
 ## Development
 
-This workflow's code (`ecoscope-workflows-patrol-grid-visit-workflow/`) is generated from [`spec.yaml`](spec.yaml). After editing it, recompile and commit the generated changes:
+This workflow's code (`ecoscope-workflows-patrol-grid-visit-workflow/`) is generated from [`spec.yaml`](spec.yaml). After editing it, recompile and commit the generated changes (`--update` keeps the lock file and bumps `VERSION.yaml`):
 
-```
-pixi run --manifest-path pixi.toml --locked bash -c "./dev/recompile.sh --update"
+```bash
+./dev/recompile.sh --update
 ```
 
-To regenerate the technical guide PDF after changing the workflow:
+Run the test cases in [`test-cases.yaml`](test-cases.yaml). The mock cases (`base`, `per-patrol-type`) use the synthetic patrols in `dev/mock-io/`, made by `dev/fixtures/build_mock_fixtures.py`, and are what CI runs. The `wildlife-dynamics` case needs that EarthRanger connection.
 
+```bash
+pixi run --manifest-path pixi.toml -e default bash dev/pytest-cli.sh patrol_grid_visit --all --mock-only
 ```
-cd technical_guide && python3 generate_technical_guide.py
-cp patrol_grid_visit_technical_guide.pdf ../docs/assets/
-```
+
+The thumbnail (`resources/thumbnail.png`) is the `base` case's map.
 
 ## License
 

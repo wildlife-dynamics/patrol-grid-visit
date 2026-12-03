@@ -1,0 +1,103 @@
+# Mock cases (mock_io: true): no EarthRanger. The three EarthRanger tasks return the synthetic
+# patrols, tracks and legs in dev/mock-io (built by dev/fixtures/build_mock_fixtures.py: 40 made-up
+# foot and vehicle patrols from one ranger post over June 2025), so the patrol types asked for don't
+# change their result; the cases check that the form's settings are accepted and drive the grid, the
+# map and the dashboard. Mock runs never connect, so the connection name is a placeholder. The
+# thumbnail and the README's example come from the base case. These are the cases CI runs
+# (dev/pytest-cli.sh --mock-only).
+base:
+  name: Form defaults
+  description: >-
+    Every field at its form default: all patrol types, the default segment filter, no grouping.
+    Builds the grid, draws the map, saves the grid cells as CSV and gathers the dashboard.
+  mock_io: true
+  params:
+    workflow_details:
+      name: Patrol Grid Visit - form defaults
+      description: ''
+    er_connection:
+      data_source:
+        name: Example EarthRanger
+    time_range:
+      since: '2025-06-01T00:00:00'
+      until: '2025-06-30T23:59:59'
+      timezone:
+        label: Africa/Nairobi (UTC+03:00)
+        tzCode: Africa/Nairobi
+        name: (UTC+03:00) Nairobi
+        utc: +03:00
+    groupers:
+      groupers: []
+    patrols:
+      patrol_types: []
+per-patrol-type:
+  name: Per patrol type filters, grouped by patrol type
+  description: >-
+    One view per patrol type, a tighter filter for everything and a looser one for vehicle patrols
+    (trajectory_segment_filter_overrides keyed on patrol_type__value).
+  mock_io: true
+  params:
+    workflow_details:
+      name: Patrol Grid Visit - per patrol type
+      description: Foot and vehicle patrols filtered separately.
+    er_connection:
+      data_source:
+        name: Example EarthRanger
+    time_range:
+      since: '2025-06-01T00:00:00'
+      until: '2025-06-30T23:59:59'
+      timezone:
+        label: Africa/Nairobi (UTC+03:00)
+        tzCode: Africa/Nairobi
+        name: (UTC+03:00) Nairobi
+        utc: +03:00
+    groupers:
+      groupers:
+      - index_name: patrol_type
+    patrols:
+      patrol_types: []
+    to_trajectory:
+      trajectory_segment_filter:
+        min_length_meters: 0.001
+        max_length_meters: 5000.0
+        min_time_secs: 1.0
+        max_time_secs: 21600.0
+        min_speed_kmhr: 0.01
+        max_speed_kmhr: 9.0
+      trajectory_segment_filter_overrides:
+      - key: vehicle_patrol
+        filter:
+          min_length_meters: 0.001
+          max_length_meters: 20000.0
+          min_time_secs: 1.0
+          max_time_secs: 7200.0
+          min_speed_kmhr: 0.01
+          max_speed_kmhr: 80.0
+
+# Live case: the Wildlife Dynamics test instance's WD Patrol patrols. Run it locally before a release
+# (CI skips it): ~/.claude/skills/ecoscope-workflow-standards/scripts/with_connection.sh
+#   "Wildlife Dynamics" ./dev/pytest-cli.sh patrol_grid_visit --case wildlife-dynamics --skip-setup
+wildlife-dynamics:
+  name: Wildlife Dynamics
+  description: Live run against the Wildlife Dynamics test instance (WD Patrol, 2026).
+  mock_io: false
+  params:
+    workflow_details:
+      name: Patrol Grid Visit - Wildlife Dynamics
+      description: ''
+    er_connection:
+      data_source:
+        name: Wildlife Dynamics
+    time_range:
+      since: '2026-01-01T00:00:00'
+      until: '2026-11-30T23:59:59'
+      timezone:
+        label: Africa/Nairobi (UTC+03:00)
+        tzCode: Africa/Nairobi
+        name: (UTC+03:00) Nairobi
+        utc: +03:00
+    groupers:
+      groupers: []
+    patrols:
+      patrol_types:
+      - wd_patrol

@@ -14,6 +14,7 @@ from ecoscope.platform.tasks.config import set_workflow_details as set_workflow_
 from ecoscope.platform.tasks.filter import set_time_range as set_time_range
 from ecoscope.platform.tasks.groupby import set_groupers as set_groupers
 from ecoscope.platform.tasks.io import set_er_connection as set_er_connection
+from ecoscope.platform.tasks.results import set_base_maps as set_base_maps
 from ecoscope.platform.tasks.skip import (
     any_dependency_skipped as any_dependency_skipped,
 )
@@ -24,10 +25,30 @@ from wt_task.testing import create_func_magicmock  # 🧪
 
 from .. import metadata as _metadata
 
-get_patrol_observations = create_func_magicmock(  # 🧪
+get_patrols = create_func_magicmock(  # 🧪
     anchor="ecoscope.platform.tasks.io",  # 🧪
-    func_name="get_patrol_observations",  # 🧪
+    func_name="get_patrols",  # 🧪
 )  # 🧪
+
+get_patrol_observations_from_patrols_df = create_func_magicmock(  # 🧪
+    anchor="ecoscope.platform.tasks.io",  # 🧪
+    func_name="get_patrol_observations_from_patrols_df",  # 🧪
+)  # 🧪
+
+get_patrol_segments_from_patrols_df = create_func_magicmock(  # 🧪
+    anchor="ecoscope.platform.tasks.io",  # 🧪
+    func_name="get_patrol_segments_from_patrols_df",  # 🧪
+)  # 🧪
+from ecoscope.platform.tasks.analysis import create_meshgrid as create_meshgrid
+from ecoscope.platform.tasks.analysis import (
+    summarize_patrol_grid as summarize_patrol_grid,
+)
+from ecoscope.platform.tasks.filter import (
+    get_timezone_from_time_range as get_timezone_from_time_range,
+)
+from ecoscope.platform.tasks.groupby import groupbykey as groupbykey
+from ecoscope.platform.tasks.groupby import split_groups as split_groups
+from ecoscope.platform.tasks.io import persist_df as persist_df
 from ecoscope.platform.tasks.io import persist_text as persist_text
 from ecoscope.platform.tasks.preprocessing import (
     process_relocations as process_relocations,
@@ -35,28 +56,32 @@ from ecoscope.platform.tasks.preprocessing import (
 from ecoscope.platform.tasks.preprocessing import (
     relocations_to_trajectory as relocations_to_trajectory,
 )
+from ecoscope.platform.tasks.results import create_geojson_layer as create_geojson_layer
 from ecoscope.platform.tasks.results import (
     create_map_widget_single_view as create_map_widget_single_view,
 )
+from ecoscope.platform.tasks.results import draw_map as draw_map
 from ecoscope.platform.tasks.results import gather_dashboard as gather_dashboard
+from ecoscope.platform.tasks.results import merge_widget_views as merge_widget_views
+from ecoscope.platform.tasks.skip import never as never
+from ecoscope.platform.tasks.transformation import (
+    add_temporal_index as add_temporal_index,
+)
 from ecoscope.platform.tasks.transformation import (
     apply_classification as apply_classification,
 )
-from ecoscope.platform.tasks.transformation import apply_color_map as apply_color_map
+from ecoscope.platform.tasks.transformation import (
+    clip_patrol_tracks_to_legs as clip_patrol_tracks_to_legs,
+)
+from ecoscope.platform.tasks.transformation import (
+    convert_values_to_timezone as convert_values_to_timezone,
+)
+from ecoscope.platform.tasks.transformation import filter_df as filter_df
 from ecoscope.platform.tasks.transformation import map_columns as map_columns
-from ecoscope_workflows_ext_big_life.tasks.results import draw_map as draw_map_2
 from ecoscope_workflows_ext_custom.tasks.results import (
-    create_geojson_layer as create_geojson_layer_1,
+    view_state_from_gdf_pydeck as view_state_from_gdf_pydeck,
 )
-from ecoscope_workflows_ext_custom.tasks.results import (
-    set_base_maps_pydeck as set_base_maps_pydeck,
-)
-from ecoscope_workflows_ext_mnc.tasks.io import (
-    create_patrol_coverage_grid as create_patrol_coverage_grid,
-)
-from ecoscope_workflows_ext_ste.tasks.spatial_operations import (
-    compute_view_state_from_gdf as compute_view_state_from_gdf,
-)
+from ecoscope_workflows_ext_custom.tasks.transformation import apply_cmap as apply_cmap
 
 
 def main(params: dict[str, Any], validate_params_schema: bool = True):
@@ -82,40 +107,6 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
         .call()
     )
 
-    time_range = (
-        task(set_time_range)
-        .validate()
-        .set_task_instance_id("time_range")
-        .handle_errors()
-        .with_tracing()
-        .skipif(
-            conditions=[
-                any_is_empty_df,
-                any_dependency_skipped,
-            ],
-            unpack_depth=1,
-        )
-        .partial(**(params.get("time_range") or {}))
-        .call()
-    )
-
-    groupers = (
-        task(set_groupers)
-        .validate()
-        .set_task_instance_id("groupers")
-        .handle_errors()
-        .with_tracing()
-        .skipif(
-            conditions=[
-                any_is_empty_df,
-                any_dependency_skipped,
-            ],
-            unpack_depth=1,
-        )
-        .partial(groupers=[], **(params.get("groupers") or {}))
-        .call()
-    )
-
     er_connection = (
         task(set_er_connection)
         .validate()
@@ -133,10 +124,77 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
         .call()
     )
 
-    patrol_observations = (
-        task(get_patrol_observations)
+    time_range = (
+        task(set_time_range)
+        .validate()
+        .set_task_instance_id("time_range")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                any_is_empty_df,
+                any_dependency_skipped,
+            ],
+            unpack_depth=1,
+        )
+        .partial(time_format="%d %b %Y %H:%M:%S", **(params.get("time_range") or {}))
+        .call()
+    )
+
+    groupers = (
+        task(set_groupers)
+        .validate()
+        .set_task_instance_id("groupers")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                any_is_empty_df,
+                any_dependency_skipped,
+            ],
+            unpack_depth=1,
+        )
+        .partial(**(params.get("groupers") or {}))
+        .call()
+    )
+
+    base_maps = (
+        task(set_base_maps)
+        .validate()
+        .set_task_instance_id("base_maps")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                any_is_empty_df,
+                any_dependency_skipped,
+            ],
+            unpack_depth=1,
+        )
+        .partial(
+            base_maps=[
+                {
+                    "url": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
+                    "opacity": 1,
+                    "max_zoom": 20,
+                    "min_zoom": 0,
+                },
+                {
+                    "url": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+                    "opacity": 0.5,
+                    "max_zoom": 20,
+                    "min_zoom": 0,
+                },
+            ],
+            **(params.get("base_maps") or {}),
+        )
+        .call()
+    )
+
+    patrols = (
+        task(get_patrols)
         # 🧪 validation omitted for mocked IO task (returns pre-loaded example data)
-        .set_task_instance_id("patrol_observations")
+        .set_task_instance_id("patrols")
         .handle_errors()
         .with_tracing()
         .skipif(
@@ -150,19 +208,18 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             client=er_connection,
             time_range=time_range,
             status=["done"],
-            include_patrol_details=True,
-            raise_on_empty=True,
-            sub_page_size=200,
+            raise_on_empty=False,
+            sub_page_size=100,
             patrols_overlap_daterange=True,
-            **(params.get("patrol_observations") or {}),
+            **(params.get("patrols") or {}),
         )
         .call()
     )
 
-    base_maps_pydeck = (
-        task(set_base_maps_pydeck)
-        .validate()
-        .set_task_instance_id("base_maps_pydeck")
+    patrol_observations = (
+        task(get_patrol_observations_from_patrols_df)
+        # 🧪 validation omitted for mocked IO task (returns pre-loaded example data)
+        .set_task_instance_id("patrol_observations")
         .handle_errors()
         .with_tracing()
         .skipif(
@@ -172,7 +229,76 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             ],
             unpack_depth=1,
         )
-        .partial(**(params.get("base_maps_pydeck") or {}))
+        .partial(
+            client=er_connection,
+            patrols_df=patrols,
+            include_patrol_details=True,
+            raise_on_empty=False,
+            sub_page_size=100,
+            **(params.get("patrol_observations") or {}),
+        )
+        .call()
+    )
+
+    patrol_legs = (
+        task(get_patrol_segments_from_patrols_df)
+        # 🧪 validation omitted for mocked IO task (returns pre-loaded example data)
+        .set_task_instance_id("patrol_legs")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                any_is_empty_df,
+                any_dependency_skipped,
+            ],
+            unpack_depth=1,
+        )
+        .partial(
+            patrols_df=patrols,
+            time_range=time_range,
+            truncate_to_time_range=True,
+            raise_on_empty=False,
+            **(params.get("patrol_legs") or {}),
+        )
+        .call()
+    )
+
+    local_timezone = (
+        task(get_timezone_from_time_range)
+        .validate()
+        .set_task_instance_id("local_timezone")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                any_is_empty_df,
+                any_dependency_skipped,
+            ],
+            unpack_depth=1,
+        )
+        .partial(time_range=time_range, **(params.get("local_timezone") or {}))
+        .call()
+    )
+
+    local_times = (
+        task(convert_values_to_timezone)
+        .validate()
+        .set_task_instance_id("local_times")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                any_is_empty_df,
+                any_dependency_skipped,
+            ],
+            unpack_depth=1,
+        )
+        .partial(
+            timezone=local_timezone,
+            df=patrol_observations,
+            columns=["fixtime", "patrol_start_time", "patrol_end_time"],
+            **(params.get("local_times") or {}),
+        )
         .call()
     )
 
@@ -190,19 +316,27 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             unpack_depth=1,
         )
         .partial(
-            observations=patrol_observations,
+            observations=local_times,
+            filter_point_coords=[
+                {"x": 180, "y": 90},
+                {"x": 0, "y": 0},
+                {"x": 1, "y": 1},
+            ],
             relocs_columns=[
+                "patrol_id",
+                "patrol_segment_id",
+                "patrol_start_time",
+                "patrol_end_time",
+                "patrol_type__value",
+                "patrol_type__display",
+                "patrol_serial_number",
+                "patrol_status",
+                "patrol_subject",
                 "groupby_col",
                 "fixtime",
                 "junk_status",
+                "extra__source",
                 "geometry",
-                "extra__created_at",
-                "patrol_id",
-            ],
-            filter_point_coords=[
-                {"x": 180.0, "y": 90.0},
-                {"x": 0.0, "y": 0.0},
-                {"x": 1.0, "y": 1.0},
             ],
             **(params.get("relocations") or {}),
         )
@@ -222,7 +356,56 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             ],
             unpack_depth=1,
         )
-        .partial(relocations=relocations, **(params.get("to_trajectory") or {}))
+        .partial(
+            relocations=relocations,
+            trajectory_segment_filter_override_column="patrol_type__value",
+            **(params.get("to_trajectory") or {}),
+        )
+        .call()
+    )
+
+    leg_tracks = (
+        task(clip_patrol_tracks_to_legs)
+        .validate()
+        .set_task_instance_id("leg_tracks")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                any_is_empty_df,
+                any_dependency_skipped,
+            ],
+            unpack_depth=1,
+        )
+        .partial(
+            trajectories=to_trajectory,
+            legs=patrol_legs,
+            **(params.get("leg_tracks") or {}),
+        )
+        .call()
+    )
+
+    temporal_index = (
+        task(add_temporal_index)
+        .validate()
+        .set_task_instance_id("temporal_index")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                any_is_empty_df,
+                any_dependency_skipped,
+            ],
+            unpack_depth=1,
+        )
+        .partial(
+            df=leg_tracks,
+            groupers=groupers,
+            time_col="extra__patrol_start_time",
+            cast_to_datetime=True,
+            format="mixed",
+            **(params.get("temporal_index") or {}),
+        )
         .call()
     )
 
@@ -240,20 +423,45 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             unpack_depth=1,
         )
         .partial(
-            df=to_trajectory,
+            df=temporal_index,
+            rename_columns={
+                "extra__patrol_type__value": "patrol_type",
+                "extra__patrol_serial_number": "patrol_serial_number",
+                "extra__patrol_status": "patrol_status",
+                "extra__patrol_subject": "patrol_subject",
+                "extra__patrol_id": "patrol_id",
+                "extra__patrol_type__display": "patrol_display",
+            },
+            duplicate_strategy="overwrite",
             drop_columns=[],
             retain_columns=[],
-            raise_if_not_found=False,
-            rename_columns={"extra__patrol_id": "patrol_id"},
+            raise_if_not_found=True,
             **(params.get("columns") or {}),
         )
         .call()
     )
 
-    patrol_coverage_grid = (
-        task(create_patrol_coverage_grid)
+    groups = (
+        task(split_groups)
         .validate()
-        .set_task_instance_id("patrol_coverage_grid")
+        .set_task_instance_id("groups")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                any_is_empty_df,
+                any_dependency_skipped,
+            ],
+            unpack_depth=1,
+        )
+        .partial(df=columns, groupers=groupers, **(params.get("groups") or {}))
+        .call()
+    )
+
+    meshgrid = (
+        task(create_meshgrid)
+        .validate()
+        .set_task_instance_id("meshgrid")
         .handle_errors()
         .with_tracing()
         .skipif(
@@ -264,12 +472,80 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             unpack_depth=1,
         )
         .partial(
-            trajs=columns,
-            keep_empty_cells=False,
-            aoi=None,
-            **(params.get("patrol_coverage_grid") or {}),
+            intersecting_only=True,
+            auto_scale_or_custom_cell_size={"auto_scale_or_custom": "Auto-scale"},
+            crs="EPSG:3857",
+            **(params.get("meshgrid") or {}),
+        )
+        .mapvalues(argnames=["aoi"], argvalues=groups)
+    )
+
+    tracks_and_grid_by_group = (
+        task(groupbykey)
+        .validate()
+        .set_task_instance_id("tracks_and_grid_by_group")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                any_is_empty_df,
+                any_dependency_skipped,
+            ],
+            unpack_depth=1,
+        )
+        .partial(
+            iterables=[groups, meshgrid],
+            **(params.get("tracks_and_grid_by_group") or {}),
         )
         .call()
+    )
+
+    patrol_grid = (
+        task(summarize_patrol_grid)
+        .validate()
+        .set_task_instance_id("patrol_grid")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                any_is_empty_df,
+                any_dependency_skipped,
+            ],
+            unpack_depth=1,
+        )
+        .partial(
+            time_range=time_range,
+            patrol_id_column=None,
+            min_minutes_away=30,
+            **(params.get("patrol_grid") or {}),
+        )
+        .mapvalues(
+            argnames=["trajectories", "meshgrid"], argvalues=tracks_and_grid_by_group
+        )
+    )
+
+    patrolled_cells = (
+        task(filter_df)
+        .validate()
+        .set_task_instance_id("patrolled_cells")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                any_is_empty_df,
+                any_dependency_skipped,
+            ],
+            unpack_depth=1,
+        )
+        .partial(
+            value="0",
+            column_name="patrol_count",
+            op="ne",
+            reset_index=False,
+            values=None,
+            **(params.get("patrolled_cells") or {}),
+        )
+        .mapvalues(argnames=["df"], argvalues=patrol_grid)
     )
 
     classification = (
@@ -286,23 +562,23 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             unpack_depth=1,
         )
         .partial(
-            df=patrol_coverage_grid,
-            input_column_name="unique_patrol_count",
-            output_column_name="patrol_count_bins",
+            output_column_name="visit_count_bins",
             label_options={
                 "label_prefix": "",
                 "label_suffix": "",
                 "label_ranges": True,
                 "label_decimals": 0,
             },
-            classification_options={"k": 5, "scheme": "equal_interval"},
+            input_column_name="visit_count",
+            classification_options={"scheme": "natural_breaks", "k": 5},
+            no_data_label=None,
             **(params.get("classification") or {}),
         )
-        .call()
+        .mapvalues(argnames=["df"], argvalues=patrolled_cells)
     )
 
     color_map = (
-        task(apply_color_map)
+        task(apply_cmap)
         .validate()
         .set_task_instance_id("color_map")
         .handle_errors()
@@ -315,17 +591,18 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             unpack_depth=1,
         )
         .partial(
-            df=classification,
-            input_column_name="patrol_count_bins",
-            colormap="RdYlGn",
-            output_column_name="bin_colors",
+            color_palette={"type_": "palette", "name": "RdYlGn"},
+            output_column_name="visit_count_colors",
+            alpha=0.65,
+            input_column_name="visit_count_bins",
+            color_format="rgba_tuple",
             **(params.get("color_map") or {}),
         )
-        .call()
+        .mapvalues(argnames=["df"], argvalues=classification)
     )
 
     geojson_layer = (
-        task(create_geojson_layer_1)
+        task(create_geojson_layer)
         .validate()
         .set_task_instance_id("geojson_layer")
         .handle_errors()
@@ -338,19 +615,17 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             unpack_depth=1,
         )
         .partial(
-            geodataframe=color_map,
-            data_url=None,
             layer_style={
                 "auto_highlight": False,
-                "opacity": 0.65,
+                "opacity": 1,
                 "pickable": True,
                 "filled": True,
                 "stroked": True,
                 "extruded": False,
                 "wireframe": False,
-                "get_fill_color": "bin_colors",
-                "get_line_color": [0, 0, 0],
-                "get_line_width": 0.75,
+                "get_fill_color": "visit_count_colors",
+                "get_line_color": "visit_count_colors",
+                "get_line_width": 1,
                 "get_elevation": None,
                 "get_point_radius": 1,
                 "line_width_units": "pixels",
@@ -367,22 +642,40 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
                 "billboard": False,
             },
             legend={
-                "values": [],
-                "title": "Grid visits",
-                "label_column": "patrol_count_bins",
-                "color_column": "bin_colors",
-                "sort": None,
+                "title": "Legend",
+                "label_column": "visit_count_bins",
+                "color_column": "visit_count_colors",
+                "sort": "ascending",
                 "label_suffix": None,
             },
+            tooltip_columns=["visit_count_bins", "visit_count"],
+            data_url=None,
             **(params.get("geojson_layer") or {}),
         )
-        .call()
+        .mapvalues(argnames=["geodataframe"], argvalues=color_map)
     )
 
-    view_state_from_gdf = (
-        task(compute_view_state_from_gdf)
+    view_state = (
+        task(view_state_from_gdf_pydeck)
         .validate()
-        .set_task_instance_id("view_state_from_gdf")
+        .set_task_instance_id("view_state")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                any_is_empty_df,
+                any_dependency_skipped,
+            ],
+            unpack_depth=1,
+        )
+        .partial(pitch=0, bearing=0, max_zoom=18.0, **(params.get("view_state") or {}))
+        .mapvalues(argnames=["gdf"], argvalues=color_map)
+    )
+
+    grid_csv = (
+        task(persist_df)
+        .validate()
+        .set_task_instance_id("grid_csv")
         .handle_errors()
         .with_tracing()
         .skipif(
@@ -393,17 +686,38 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             unpack_depth=1,
         )
         .partial(
-            gdf=color_map,
-            pitch=0,
-            bearing=0,
-            max_zoom=18,
-            **(params.get("view_state_from_gdf") or {}),
+            root_path=os.environ["ECOSCOPE_WORKFLOWS_RESULTS"],
+            filename=None,
+            filetype="csv",
+            columns=None,
+            sanitize=False,
+            **(params.get("grid_csv") or {}),
+        )
+        .mapvalues(argnames=["df"], argvalues=patrolled_cells)
+    )
+
+    layer_and_view_by_group = (
+        task(groupbykey)
+        .validate()
+        .set_task_instance_id("layer_and_view_by_group")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                any_is_empty_df,
+                any_dependency_skipped,
+            ],
+            unpack_depth=1,
+        )
+        .partial(
+            iterables=[geojson_layer, view_state],
+            **(params.get("layer_and_view_by_group") or {}),
         )
         .call()
     )
 
     patrol_map = (
-        task(draw_map_2)
+        task(draw_map)
         .validate()
         .set_task_instance_id("patrol_map")
         .handle_errors()
@@ -416,22 +730,23 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             unpack_depth=1,
         )
         .partial(
-            geo_layers=geojson_layer,
-            view_state=view_state_from_gdf,
-            tile_layers=base_maps_pydeck,
+            tile_layers=base_maps,
             static=False,
+            output_type="html",
             title="",
-            legend_style={"placement": "bottom-right"},
+            legend_style={"placement": "bottom-right", "format_title": False},
             max_zoom=20,
             **(params.get("patrol_map") or {}),
         )
-        .call()
+        .mapvalues(
+            argnames=["geo_layers", "view_state"], argvalues=layer_and_view_by_group
+        )
     )
 
-    patrol_text = (
+    patrol_map_html = (
         task(persist_text)
         .validate()
-        .set_task_instance_id("patrol_text")
+        .set_task_instance_id("patrol_map_html")
         .handle_errors()
         .with_tracing()
         .skipif(
@@ -442,19 +757,32 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             unpack_depth=1,
         )
         .partial(
-            text=patrol_map,
             root_path=os.environ["ECOSCOPE_WORKFLOWS_RESULTS"],
-            filename="patrol_grid_visits.html",
-            filename_suffix=None,
-            **(params.get("patrol_text") or {}),
+            **(params.get("patrol_map_html") or {}),
         )
-        .call()
+        .mapvalues(argnames=["text"], argvalues=patrol_map)
     )
 
-    map_widget_single_view = (
+    map_widget = (
         task(create_map_widget_single_view)
         .validate()
-        .set_task_instance_id("map_widget_single_view")
+        .set_task_instance_id("map_widget")
+        .handle_errors()
+        .with_tracing()
+        .skipif(
+            conditions=[
+                never,
+            ],
+            unpack_depth=1,
+        )
+        .partial(title="Patrol Grid Visits", **(params.get("map_widget") or {}))
+        .map(argnames=["view", "data"], argvalues=patrol_map_html)
+    )
+
+    map_views = (
+        task(merge_widget_views)
+        .validate()
+        .set_task_instance_id("map_views")
         .handle_errors()
         .with_tracing()
         .skipif(
@@ -464,11 +792,7 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             ],
             unpack_depth=1,
         )
-        .partial(
-            data=patrol_text,
-            title="Patrol Grid Visits",
-            **(params.get("map_widget_single_view") or {}),
-        )
+        .partial(widgets=map_widget, **(params.get("map_views") or {}))
         .call()
     )
 
@@ -486,10 +810,10 @@ def main(params: dict[str, Any], validate_params_schema: bool = True):
             unpack_depth=1,
         )
         .partial(
-            widgets=[map_widget_single_view],
-            time_range=time_range,
+            widgets=map_views,
             details=workflow_details,
             groupers=groupers,
+            time_range=time_range,
             **(params.get("dashboard") or {}),
         )
         .call()

@@ -81,7 +81,7 @@ Any patrol that **overlaps** the range is fetched, but only its track inside the
 
 | Field | Description | Default |
 |-------|-------------|---------|
-| **Groupers** | Optional. Add a Category (e.g. `patrol_type`), Time (e.g. Month) or Spatial (Spatial Regions) grouper to get one map per group. Leave empty for a single map | empty |
+| **Groupers** | Optional. Add a Category (Patrol Type or Patrol Subject), Time (e.g. Month) or Spatial (Spatial Regions) grouper to get one map per group. Leave empty for a single map | empty |
 
 ### Get Patrols
 
@@ -103,7 +103,7 @@ All under **Advanced Configurations**. Removes GPS noise and unrealistic movemen
 | **Maximum Segment Duration (Seconds)** | Drop segments longer than this duration (48 hours) | `172800` |
 | **Minimum Segment Speed (Kilometers per Hour)** | Drop segments below this average speed | `0.01` |
 | **Maximum Segment Speed (Kilometers per Hour)** | Drop segments above this average speed | `500` |
-| **Filter Overrides** | Per patrol type: a filter for each listed patrol type | empty |
+| **Per Patrol Type Filters** | Optional. A patrol type and its own segment filter per row; patrol types not listed use the filter above | empty |
 
 > **Note:** The defaults are permissive so that foot, vehicle, motorbike and aerial patrols are all kept. The trade-off is that long straight lines across GPS gaps are kept too, and every cell they cross is counted as visited. For foot patrols, tighter limits (e.g. max `5000` m, `21600` s, `9` km/h) give a more faithful map.
 

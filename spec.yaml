@@ -54,11 +54,6 @@ rjsf-overrides:
       transformer_kws:
         kind: patrol_type
         depends_on: properties.patrols.properties.patrol_types
-    # The per-patrol-type list, in the user's words (the core task's title and text are generic).
-    Trajectory Segment Filter.properties.to_trajectory.properties.trajectory_segment_filter_overrides.title: Per Patrol Type Filters
-    Trajectory Segment Filter.properties.to_trajectory.properties.trajectory_segment_filter_overrides.description: >-
-      Optional. Add a patrol type to give its tracks their own segment filter; patrol types not
-      listed use the filter above.
   $defs:
     TrajectorySegmentFilterOverride.properties.filter.ecoscope:transform:
     - transformer: TrajectoryFilterPresetResolver
@@ -79,32 +74,22 @@ workflow:
 - name: Workflow Details
   id: workflow_details
   task: set_workflow_details
+
 - name: Data Source
   id: er_connection
   task: set_er_connection
+
 - name: Time Range
   id: time_range
   task: set_time_range
   partial:
     time_format: '%d %b %Y %H:%M:%S'
+
 - name: Group Data
   id: groupers
   task: set_groupers
-- name: Map Base Layers
-  id: base_maps
-  task: set_base_maps
-  partial:
-    base_maps:
-    - url: https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}
-      opacity: 1
-      max_zoom: 20
-      min_zoom: 0
-    - url: https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}
-      opacity: 0.5
-      max_zoom: 20
-      min_zoom: 0
-# ---------- Patrols, their tracks and their legs from EarthRanger ----------
-- name: Get Patrols
+
+- name: Patrol Types
   id: patrols
   task: get_patrols
   partial:
@@ -115,6 +100,12 @@ workflow:
     raise_on_empty: false
     sub_page_size: 100
     patrols_overlap_daterange: true
+
+- name: Map Base Layers
+  id: base_maps
+  task: set_base_maps
+
+# ---------- Patrols, their tracks and their legs from EarthRanger ----------
 - name: Get Patrol Tracks
   id: patrol_observations
   task: get_patrol_observations_from_patrols_df
@@ -124,6 +115,7 @@ workflow:
     include_patrol_details: true
     raise_on_empty: false
     sub_page_size: 100
+
 # Each leg's active time (pauses skipped), cut to the report period: the tracks are clipped to it below.
 - name: Get Patrol Legs
   id: patrol_legs
@@ -133,11 +125,13 @@ workflow:
     time_range: ${{ workflow.time_range.return }}
     truncate_to_time_range: true
     raise_on_empty: false
+
 - name: Get Local Timezone
   id: local_timezone
   task: get_timezone_from_time_range
   partial:
     time_range: ${{ workflow.time_range.return }}
+
 - name: Convert Times to Local Time
   id: local_times
   task: convert_values_to_timezone
@@ -148,6 +142,7 @@ workflow:
     - fixtime
     - patrol_start_time
     - patrol_end_time
+
 - name: Clean Patrol Track Points
   id: relocations
   task: process_relocations
@@ -175,6 +170,7 @@ workflow:
     - junk_status
     - extra__source
     - geometry
+
 # The segment filter and per-patrol-type filters are on the form (Advanced Configurations).
 - title: Trajectory Segment Filter
   type: task-group
@@ -186,6 +182,7 @@ workflow:
     partial:
       relocations: ${{ workflow.relocations.return }}
       trajectory_segment_filter_override_column: patrol_type__value
+
 # Drops the track between legs (a pause) and outside the report period.
 - name: Clip Tracks to Patrol Legs
   id: leg_tracks
@@ -193,6 +190,7 @@ workflow:
   partial:
     trajectories: ${{ workflow.to_trajectory.return }}
     legs: ${{ workflow.patrol_legs.return }}
+
 - name: Index Tracks by Patrol Start
   id: temporal_index
   task: add_temporal_index
@@ -202,6 +200,7 @@ workflow:
     time_col: extra__patrol_start_time
     cast_to_datetime: true
     format: mixed
+
 - name: Rename Patrol Columns
   id: columns
   task: map_columns
@@ -218,12 +217,14 @@ workflow:
     drop_columns: []
     retain_columns: []
     raise_if_not_found: true
+
 - name: Split Tracks by Group
   id: groups
   task: split_groups
   partial:
     df: ${{ workflow.columns.return }}
     groupers: ${{ workflow.groupers.return }}
+
 # ---------- Grid and patrol counts per cell ----------
 - name: Build Grid over Patrolled Area
   id: meshgrid
@@ -237,6 +238,7 @@ workflow:
     argnames:
     - aoi
     argvalues: ${{ workflow.groups.return }}
+
 - name: Pair Each Group's Tracks with Its Grid
   id: tracks_and_grid_by_group
   task: groupbykey
@@ -244,6 +246,7 @@ workflow:
     iterables:
     - ${{ workflow.groups.return }}
     - ${{ workflow.meshgrid.return }}
+
 - name: Summarise Patrols per Cell
   id: patrol_grid
   task: summarize_patrol_grid
@@ -256,6 +259,7 @@ workflow:
     - trajectories
     - meshgrid
     argvalues: ${{ workflow.tracks_and_grid_by_group.return }}
+
 - name: Drop Unpatrolled Cells
   id: patrolled_cells
   task: filter_df
@@ -269,6 +273,7 @@ workflow:
     argnames:
     - df
     argvalues: ${{ workflow.patrol_grid.return }}
+
 # ---------- Map styling ----------
 - name: Bin Cells by Visit Count
   id: classification
@@ -289,6 +294,7 @@ workflow:
     argnames:
     - df
     argvalues: ${{ workflow.patrolled_cells.return }}
+
 - name: Colour Cells by Visit Count
   id: color_map
   task: apply_cmap
@@ -304,6 +310,7 @@ workflow:
     argnames:
     - df
     argvalues: ${{ workflow.classification.return }}
+
 - name: Grid Cell Map Layer
   id: geojson_layer
   task: create_geojson_layer
@@ -347,6 +354,7 @@ workflow:
     argnames:
     - geodataframe
     argvalues: ${{ workflow.color_map.return }}
+
 - name: Zoom Map to the Grid
   id: view_state
   task: view_state_from_gdf_pydeck
@@ -358,6 +366,7 @@ workflow:
     argnames:
     - gdf
     argvalues: ${{ workflow.color_map.return }}
+
 # ---------- Outputs ----------
 - name: Save Grid Cells as CSV
   id: grid_csv
@@ -372,6 +381,7 @@ workflow:
     argnames:
     - df
     argvalues: ${{ workflow.patrolled_cells.return }}
+
 - name: Pair Each Group's Layer with Its Zoom
   id: layer_and_view_by_group
   task: groupbykey
@@ -379,6 +389,7 @@ workflow:
     iterables:
     - ${{ workflow.geojson_layer.return }}
     - ${{ workflow.view_state.return }}
+
 - name: Draw Patrol Visits Map
   id: patrol_map
   task: draw_map
@@ -396,6 +407,7 @@ workflow:
     - geo_layers
     - view_state
     argvalues: ${{ workflow.layer_and_view_by_group.return }}
+
 - name: Save Patrol Visits Map
   id: patrol_map_html
   task: persist_text
@@ -405,6 +417,7 @@ workflow:
     argnames:
     - text
     argvalues: ${{ workflow.patrol_map.return }}
+
 - name: Patrol Visits Map Widget
   id: map_widget
   task: create_map_widget_single_view
@@ -418,11 +431,13 @@ workflow:
     - view
     - data
     argvalues: ${{ workflow.patrol_map_html.return }}
+
 - name: Combine Map Views
   id: map_views
   task: merge_widget_views
   partial:
     widgets: ${{ workflow.map_widget.return }}
+    
 - name: Gather Dashboard
   id: dashboard
   task: gather_dashboard
